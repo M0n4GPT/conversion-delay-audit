@@ -1,15 +1,38 @@
 # Conversion delay audit
 
-How many positive conversion labels are available 1, 7, 14 and 30 days
-after a click? This small DuckDB experiment follows the **same 11 eligible
-clicks** at every horizon. Twelve synthetic records exercise time boundaries,
-missing data and incomplete follow-up.
+**How many labels would we miss if we stopped at day 7?** In this synthetic
+DuckDB experiment, we would see 4 of the 8 positive labels available by day 30.
+One pair of clicks explains why even a correct total can hide a labeling error.
 
-## Reproduce the result
+![Counted labels among 11 clicks at days 1, 7, 14 and 30: 2, 4, 6 and 8. At day 7, c04 counts and c05 misses by one second.](windows.svg)
 
-Use Python 3.12 and DuckDB 1.4.4. From the directory containing this README,
-run the commands for your platform. Only the package installation needs a
-network connection. The audit uses an in-memory database.
+## Read the results
+
+Of 12 synthetic clicks, 11 have a full 30 days of follow-up. We use those
+same 11 click IDs at every deadline. Each row below is cumulative.
+
+| By day | Clicks with a qualifying label | Share of the 8 day-30 labels seen | Day-30 labels still missing |
+| ---: | ---: | ---: | ---: |
+| 1 | 2 / 11 (18.2%) | 2 / 8 (25%) | 6 |
+| 7 | 4 / 11 (36.4%) | 4 / 8 (50%) | 4 |
+| 14 | 6 / 11 (54.5%) | 6 / 8 (75%) | 2 |
+| 30 | 8 / 11 (72.7%) | 8 / 8 (100%) | 0 |
+
+**Why two percentages?** On day 7, 36.4% of eligible clicks had a positive
+label. Those four labels represent 50% of the labels seen by day 30.
+The first number describes the cohort. The second describes how much of
+the day-30 result was already visible. Later labels are possible.
+
+## Reproduce the audit
+
+From the repository root, run this command in a Python 3.12 virtual environment.
+
+```sh
+python3 -m pip install duckdb==1.4.4 && python3 reproduce.py
+```
+
+<details>
+<summary>Set up a fresh environment on macOS, Linux or Windows</summary>
 
 **macOS or Linux**
 
@@ -27,8 +50,14 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe reproduce.py
 ```
 
-Success prints the following CSV and exits with status 0. A failed check
-exits with a nonzero status before printing the result.
+Use the same Python executable to run the optional demo below.
+
+</details>
+
+After installation the audit runs offline in memory. [The verifier](reproduce.py)
+checks the input IDs, all 44 click-window classifications and the ordered
+summary against [expected.csv](expected.csv). A failed check exits with a
+nonzero status. A successful run prints this CSV.
 
 ```csv
 window_days,eligible_clicks,labeled_clicks
@@ -38,30 +67,47 @@ window_days,eligible_clicks,labeled_clicks
 30,11,8
 ```
 
-## What is counted?
+## Try it: can the totals pass with two wrong labels?
 
-[clicks.csv](clicks.csv) has one row per synthetic click. All timestamps
-represent UTC at one-second resolution. A day is 24 elapsed hours.
+Click `c04` received its label exactly 7 days after the click. Click `c05`
+received its label one second later. Imagine a join assigned each receipt
+to the other click. Which check would catch it?
 
-| Field | Meaning |
-| --- | --- |
-| `click_id` | Unique synthetic identifier |
-| `clicked_at` | Start of the observation window |
-| `label_received_at` | Time a positive label first became available, blank if missing |
-| `observed_through` | Inclusive end of available follow-up |
+```sh
+python3 reproduce.py --demo-swap
+```
 
-[audit.sql](audit.sql) first requires `clicked_at + INTERVAL '30 days' <= observed_through`.
-Using this rule once keeps short follow-up from changing the denominator
-between windows. Without it, a click with just one day of observation could
-be misclassified as having no label by day 30.
+The demo verifies the original data first, then swaps the two receipt times
+in a separate in-memory database and reruns the same [SQL](audit.sql).
+It leaves the files untouched. The demo succeeds only if all four summaries
+stay identical and exactly these two classifications change.
 
-For each eligible click and window, the receipt time must fall **between
-the click and the end of the window, inclusive**. The counts are cumulative.
-The relative share at day 7 is 4/8 = 50% of the labels available by day 30.
-The fraction of eligible clicks labeled by day 7 is 4/11 = 36.36%.
-These fractions answer different questions.
+```text
+All four summaries match. Two click labels changed:
+  day 7  c04  True -> False
+  day 7  c05  False -> True
+```
 
-## Inspect the boundary cases
+At day 1 neither label qualifies. At days 14 and 30 both qualify.
+Only the day-7 deadline separates them, and the two errors cancel out.
+**A check you can reuse:** keep a small set of hand-labeled IDs on both
+sides of each deadline. Compare the actual IDs with those expectations
+even when every aggregate matches.
+
+## How a click qualifies
+
+[The input](clicks.csv) has one row per synthetic `click_id`. All timestamps
+are UTC, and a day is 24 elapsed hours.
+
+1. **Select once.** Keep a click if `clicked_at + INTERVAL '30 days' <= observed_through`.
+   Even an immediate label cannot make up for incomplete follow-up.
+2. **Count once per window.** A positive label qualifies when its first
+   receipt time (`label_received_at`) falls between the click and the
+   deadline, including both endpoints. Missing or invalid receipts leave
+   the eligible click in the denominator.
+
+<details>
+<summary>Trace all 12 records, including the excluded click</summary>
 
 | Click | Receipt relative to click | First counted window |
 | --- | --- | --- |
@@ -78,30 +124,19 @@ These fractions answer different questions.
 | c11 | Missing | None |
 | c12 | 1 second after click | Excluded, follow-up is 1 second short |
 
-Clicks c09 through c11 stay in the denominator. Even though c12 has a
-label, its follow-up is too short to enter **any** of the four windows.
+The first 11 clicks enter all four denominators. Click `c12` enters none.
 
-## Check the checks
+</details>
 
-[reproduce.py](reproduce.py) verifies the input IDs and compares all 44
-click-window classifications with hand-written sets of expected IDs.
-It then compares the ordered aggregate output with [expected.csv](expected.csv).
-This catches swaps that leave the aggregate counts unchanged.
+## Scope and provenance
 
-Try changing the 30-day eligibility requirement to 1 day in a **copy** of
-`audit.sql` alongside the other four files. Run the copy of `reproduce.py`.
-The classification check should fail because c12 entered the cohort.
-Restore the original condition and rerun to recover the expected CSV.
-
-## Limitations and provenance
-
-The inputs were constructed to test specific cases. They cannot estimate
-real conversion rates, delay distributions or causal advertising lift.
-Receipt time combines time to the action with reporting delay. These data
-cannot separate them. Day 30 is a reference horizon, and labels can still
-arrive later. Restricting the cohort to older clicks may limit how well
-it represents recent traffic.
+These hand-built examples test boundary behavior. The equal increases of
+two labels per window reflect the sample design. They cannot estimate
+real-world conversion rates, delay distributions or causal advertising lift.
+Receipt time combines time to the action with reporting delay. The data
+cannot separate them. Requiring 30 days of follow-up can also make the
+cohort less representative of recent traffic.
 
 This implementation was reconstructed with AI assistance from a written
-experiment specification and expected counts. The identifiers and timestamps
-are synthetic. No production data, external services or credentials are used.
+experiment specification and expected counts. All identifiers and timestamps
+are synthetic. The audit uses no production data, external services or credentials.

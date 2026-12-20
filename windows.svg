@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 920 394" width="920" height="394" role="img" aria-labelledby="title desc">
+  <title id="title">Which clicks have a positive label by each deadline?</title>
+  <desc id="desc">The same eleven clicks at four deadlines. The first two, four, six and eight clicks qualify respectively. On day seven, c04 qualifies exactly at the boundary and c05 misses by one second.</desc>
+  <defs>
+    <g id="yes">
+      <circle r="15" fill="#007565"/>
+      <path d="M-6 0l4 4 8-9" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    </g>
+    <circle id="no" r="9" stroke="#91a5b6" stroke-width="2" fill="none"/>
+  </defs>
+  <rect width="920" height="394" rx="16" fill="#f6f9fc"/>
+  <g font-family="Arial, sans-serif" fill="#152f45">
+    <text x="25" y="40" font-size="24" font-weight="bold">11 clicks, four deadlines</text>
+    <use xlink:href="#yes" x="508" y="32"/>
+    <text x="533" y="38" font-size="18">Counted</text>
+    <use xlink:href="#no" x="658" y="32"/>
+    <text x="679" y="38" font-size="18">No qualifying label</text>
+    <path d="M24 62H896" stroke="#cbd9e4"/>
+    <g text-anchor="middle" font-size="17" fill="#415d74">
+      <text x="62" y="91">Window</text>
+      <text x="849" y="91">Labeled</text>
+      <text x="146" y="91">c01</text>
+      <text x="207" y="91">c02</text>
+      <text x="268" y="91">c03</text>
+      <text x="329" y="91">c04</text>
+      <text x="390" y="91">c05</text>
+      <text x="451" y="91">c06</text>
+      <text x="512" y="91">c07</text>
+      <text x="573" y="91">c08</text>
+      <text x="634" y="91">c09</text>
+      <text x="695" y="91">c10</text>
+      <text x="756" y="91">c11</text>
+    </g>
+    <rect x="299" y="157" width="121" height="48" rx="10" fill="#fff1d6" stroke="#b36600" stroke-width="2"/>
+    <g font-size="20" font-weight="bold">
+      <g transform="translate(0 126)">
+        <text x="27" y="7">Day 1</text>
+        <use xlink:href="#yes" x="146"/>
+        <use xlink:href="#yes" x="207"/>
+        <use xlink:href="#no" x="268"/>
+        <use xlink:href="#no" x="329"/>
+        <use xlink:href="#no" x="390"/>
+        <use xlink:href="#no" x="451"/>
+        <use xlink:href="#no" x="512"/>
+        <use xlink:href="#no" x="573"/>
+        <use xlink:href="#no" x="634"/>
+        <use xlink:href="#no" x="695"/>
+        <use xlink:href="#no" x="756"/>
+        <text text-anchor="middle" x="849" y="7">2 / 11</text>
+      </g>
+      <g transform="translate(0 181)">
+        <text x="27" y="7">Day 7</text>
+        <use xlink:href="#yes" x="146"/>
+        <use xlink:href="#yes" x="207"/>
+        <use xlink:href="#yes" x="268"/>
+        <use xlink:href="#yes" x="329"/>
+        <use xlink:href="#no" x="390"/>
+        <use xlink:href="#no" x="451"/>
+        <use xlink:href="#no" x="512"/>
+        <use xlink:href="#no" x="573"/>
+        <use xlink:href="#no" x="634"/>
+        <use xlink:href="#no" x="695"/>
+        <use xlink:href="#no" x="756"/>
+        <text text-anchor="middle" x="849" y="7">4 / 11</text>
+      </g>
+      <g transform="translate(0 236)">
+        <text x="27" y="7">Day 14</text>
+        <use xlink:href="#yes" x="146"/>
+        <use xlink:href="#yes" x="207"/>
+        <use xlink:href="#yes" x="268"/>
+        <use xlink:href="#yes" x="329"/>
+        <use xlink:href="#yes" x="390"/>
+        <use xlink:href="#yes" x="451"/>
+        <use xlink:href="#no" x="512"/>
+        <use xlink:href="#no" x="573"/>
+        <use xlink:href="#no" x="634"/>
+        <use xlink:href="#no" x="695"/>
+        <use xlink:href="#no" x="756"/>
+        <text text-anchor="middle" x="849" y="7">6 / 11</text>
+      </g>
+      <g transform="translate(0 291)">
+        <text x="27" y="7">Day 30</text>
+        <use xlink:href="#yes" x="146"/>
+        <use xlink:href="#yes" x="207"/>
+        <use xlink:href="#yes" x="268"/>
+        <use xlink:href="#yes" x="329"/>
+        <use xlink:href="#yes" x="390"/>
+        <use xlink:href="#yes" x="451"/>
+        <use xlink:href="#yes" x="512"/>
+        <use xlink:href="#yes" x="573"/>
+        <use xlink:href="#no" x="634"/>
+        <use xlink:href="#no" x="695"/>
+        <use xlink:href="#no" x="756"/>
+        <text text-anchor="middle" x="849" y="7">8 / 11</text>
+      </g>
+    </g>
+    <rect x="22" y="332" width="876" height="45" rx="9" fill="#fff1d6"/>
+    <text x="40" y="361" font-size="18" fill="#723f08"><tspan font-weight="bold">Day 7</tspan><tspan dx="22">c04 arrived exactly at the cutoff.  c05 arrived one second later.</tspan></text>
+  </g>
+</svg>
