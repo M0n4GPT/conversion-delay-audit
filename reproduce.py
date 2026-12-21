@@ -1,113 +1,100 @@
-"""Verify a fixed synthetic cohort or demonstrate a count-preserving error."""
+"""Count delayed positive labels on a fixed 30-day click cohort."""
 
 import argparse
 import csv
+from glob import has_magic
 from pathlib import Path
+import re
 import sys
 
 import duckdb
 
 ROOT = Path(__file__).resolve().parent
+SAMPLE = ROOT / "clicks.csv"
+COLUMNS = ("click_id", "clicked_at", "label_received_at", "observed_through")
 HEADER = ("window_days", "eligible_clicks", "labeled_clicks")
 
-# Hand-classified independently of the SQL. c12 is ineligible at all windows.
-POSITIVE_IDS = {
-    1: {"c01", "c02"},
-    7: {"c01", "c02", "c03", "c04"},
-    14: {"c01", "c02", "c03", "c04", "c05", "c06"},
-    30: {"c01", "c02", "c03", "c04", "c05", "c06", "c07", "c08"},
-}
 
+def load_clicks(db, path: Path) -> None:
+    """Load one local file as text so the SQL can interpret every UTC offset."""
+    path = path.resolve(strict=True)
+    if not path.is_file() or has_magic(str(path)):
+        raise ValueError("Expected one local CSV file without wildcard characters.")
+    with path.open(encoding="utf-8-sig", newline="") as source:
+        fields = next(csv.reader(source, strict=True), [])
+    if not set(COLUMNS).issubset(fields):
+        raise ValueError("Required CSV columns: " + ", ".join(COLUMNS))
+    if not all(fields) or len({f.casefold() for f in fields}) != len(fields):
+        raise ValueError("CSV column names must be nonempty and unique.")
 
-def run_audit(swap=False):
-    with (ROOT / "clicks.csv").open(encoding="utf-8", newline="") as source:
-        if next(csv.reader(source), []) != [
-            "click_id", "clicked_at", "label_received_at", "observed_through"
-        ]:
-            raise SystemExit("Unexpected input columns.")
-
-    with duckdb.connect(":memory:") as db:
-        db.execute(
-            """
-            CREATE TABLE clicks (
-                click_id VARCHAR PRIMARY KEY,
-                clicked_at TIMESTAMP NOT NULL,
-                label_received_at TIMESTAMP,
-                observed_through TIMESTAMP NOT NULL
-            );
-            """
+    try:
+        data = db.read_csv(
+            str(path), header=True, auto_detect=False,
+            columns={name: "VARCHAR" for name in fields},
+            delimiter=",", quotechar='"', escapechar='"',
         )
-        db.execute(
-            "INSERT INTO clicks SELECT * FROM read_csv(?, header=true, all_varchar=true)",
-            [str(ROOT / "clicks.csv")],
-        )
-        ids = db.execute("SELECT click_id FROM clicks ORDER BY click_id").fetchall()
-        if ids != [(f"c{i:02}",) for i in range(1, 13)]:
-            raise SystemExit("Expected exactly one row for each click c01 through c12.")
+        data.project(", ".join(COLUMNS)).create("clicks")
+    except duckdb.Error as exc:
+        # DuckDB CSV diagnostics can include the entire offending data row.
+        match = re.search(r"Line: (\d+)", str(exc))
+        where = f" at line {match[1]}" if match else ""
+        raise ValueError(f"Cannot read CSV{where}. Check encoding, quoting and column count.") from None
 
-        if swap:
-            # Simulate two receipts assigned to the wrong clicks, in memory only.
-            db.execute("""
-                UPDATE clicks AS target
-                SET label_received_at = source.label_received_at
-                FROM clicks AS source
-                WHERE (target.click_id = 'c04' AND source.click_id = 'c05')
-                   OR (target.click_id = 'c05' AND source.click_id = 'c04')
-            """)
 
-        result = db.execute((ROOT / "audit.sql").read_text(encoding="utf-8"))
-        header = tuple(column[0] for column in result.description)
-        summary = result.fetchall()
-        rows = db.execute(
-            "SELECT click_id, window_days, labeled FROM click_windows "
-            "ORDER BY click_id, window_days"
-        ).fetchall()
+def run_audit(db):
+    """Run the SQL against an existing clicks table, retaining per-click results."""
+    result = db.execute((ROOT / "audit.sql").read_text(encoding="utf-8"))
+    return result.fetchall()
 
-    expected_keys = [
-        (click_id, days)
-        for (click_id,) in ids if click_id != "c12"
-        for days in POSITIVE_IDS
-    ]
-    if [(key, days) for key, days, _ in rows] != expected_keys:
-        raise SystemExit("Expected c01 through c11 exactly once per window. Check follow-up.")
 
-    differences = []
-    for key, days, observed in rows:
-        expected = key in POSITIVE_IDS[days]
-        if observed != expected:
-            differences.append((key, days, expected, observed))
-
-    if header != HEADER:
-        raise SystemExit("Unexpected summary columns.")
-    return summary, differences
+def demo_swap(db, baseline):
+    """Swap the two sample receipts straddling day seven in memory."""
+    db.execute("CREATE TEMP TABLE baseline AS FROM click_windows")
+    db.execute("""
+        UPDATE clicks AS target
+        SET label_received_at = source.label_received_at
+        FROM clicks AS source
+        WHERE (target.click_id = 'c04' AND source.click_id = 'c05')
+           OR (target.click_id = 'c05' AND source.click_id = 'c04')
+    """)
+    swapped = run_audit(db)
+    changes = db.execute("""
+        SELECT window_days, click_id, b.labeled, c.labeled
+        FROM baseline AS b JOIN click_windows AS c USING (window_days, click_id)
+        WHERE b.labeled <> c.labeled
+        ORDER BY window_days, click_id
+    """).fetchall()
+    if swapped != baseline or len(changes) != 2:
+        raise ValueError("The demo requires the original sample with its day-7 boundary pair.")
+    print("All four summaries match. Two click labels changed:")
+    for days, key, before, after in changes:
+        print(f"  day {days}  {key}  {before} -> {after}")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--demo-swap", action="store_true",
-                        help="Run the verified baseline, then swap c04 and c05 receipt times.")
+    inputs = parser.add_mutually_exclusive_group()
+    inputs.add_argument("csv_path", nargs="?", type=Path, help="Local CSV (default: bundled sample)")
+    inputs.add_argument("--input", type=Path, metavar="CSV", help="Alternative to the positional path")
+    inputs.add_argument("--demo-swap", action="store_true", help="Run the sample swap demonstration")
     args = parser.parse_args()
-    summary, differences = run_audit()
-    if differences:
-        raise SystemExit(f"Mismatch (click, day, expected, observed): {differences}")
-
-    with (ROOT / "expected.csv").open(encoding="utf-8", newline="") as source:
-        rows = csv.reader(source)
-        if tuple(next(rows, ())) != HEADER:
-            raise SystemExit("Unexpected expected.csv columns.")
-        if summary != [tuple(map(int, row)) for row in rows]:
-            raise SystemExit("Summary differs from expected.csv.")
-
-    if args.demo_swap:
-        swapped, errors = run_audit(swap=True)
-        if swapped != summary or errors != [
-            ("c04", 7, True, False), ("c05", 7, False, True)
-        ]:
-            raise SystemExit("The swap did not produce the expected two errors and equal totals.")
-        print("All four summaries match. Two click labels changed:")
-        for key, days, expected, observed in errors:
-            print(f"  day {days}  {key}  {expected} -> {observed}")
-        return
+    path = args.csv_path or args.input or SAMPLE
+    try:
+        with duckdb.connect(":memory:") as db:
+            load_clicks(db, path)
+            summary = run_audit(db)
+            malformed = db.execute("""
+                SELECT count(*) FROM audit_rows
+                WHERE receipt_supplied AND received_at IS NULL
+            """).fetchone()[0]
+            if malformed:
+                print(f"Warning: ignored {malformed} malformed label_received_at value(s).",
+                      file=sys.stderr)
+            if args.demo_swap:
+                demo_swap(db, summary)
+                return
+    except (OSError, csv.Error, ValueError, duckdb.Error) as exc:
+        parser.error(str(exc))
 
     writer = csv.writer(sys.stdout, lineterminator="\n")
     writer.writerow(HEADER)
